@@ -1,0 +1,1289 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Shortcut Quiz</title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            canvas:    '#F6F5F3',
+            keyface:   '#FFFFFF',
+            keyborder: '#E5E3DF',
+            ink:       '#1A1A1A',
+            muted:     '#6E6A63',
+            correct:   '#3B6E4E',
+            error:     '#B3463D',
+          },
+          fontFamily: {
+            mono: ['"IBM Plex Mono"', 'ui-monospace', 'monospace'],
+            sans: ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+          },
+        },
+      },
+    };
+  </script>
+
+  <style>
+    :root { -webkit-tap-highlight-color: transparent; }
+
+    /* Visually hidden but available to screen readers */
+    .sr-only {
+      position: absolute !important;
+      width: 1px; height: 1px;
+      padding: 0; margin: -1px;
+      overflow: hidden; clip: rect(0, 0, 0, 0);
+      white-space: nowrap; border: 0;
+    }
+
+    /* Lock the whole app to the visible viewport — no scrolling, no rubber-banding.
+       The keyboard stays put so taps don't drift. */
+    html, body {
+      height: 100%;
+      overflow: hidden;
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      overscroll-behavior: none;
+      touch-action: none;            /* stop the page itself from panning */
+    }
+    body {
+      background: #F6F5F3;
+      color: #1A1A1A;
+      font-family: Inter, system-ui, sans-serif;
+    }
+
+    /* App fills exactly the visible viewport. 100dvh tracks the real
+       (mobile-toolbar-aware) height; svh is a safe fallback. */
+    #app {
+      height: 100vh;
+      height: 100svh;
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    /* Re-enable tapping on the interactive controls (body killed touch-action). */
+    .key, button { touch-action: manipulation; }
+
+    /* Each screen fills the app box instead of forcing 100vh of scroll. */
+    .screen { height: 100%; }
+
+    /* ---- Keycap ---- */
+    .key {
+      font-family: "IBM Plex Mono", monospace;
+      background: #FFFFFF;
+      color: #1A1A1A;
+      border: 1px solid #E5E3DF;
+      border-radius: 8px;
+      box-shadow: 0 2px 0 0 #E5E3DF, 0 3px 4px -2px rgba(0,0,0,0.12);
+      transition: transform 90ms ease, box-shadow 90ms ease, background 120ms ease, color 120ms ease, border-color 120ms ease;
+      user-select: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .key:focus-visible {
+      outline: 2px solid #3B6E4E;
+      outline-offset: 2px;
+    }
+
+    /* Pressed (tactile squish) */
+    .key.is-pressed {
+      transform: translateY(2px) scale(0.95);
+      box-shadow: 0 0 0 0 #E5E3DF;
+    }
+
+    /* Hint (answer reveal) — declared FIRST so that pressing a hinted key still shows
+       the solid active/feedback colours below (equal specificity → later rule wins). */
+    .key.hint {
+      background: #FFFFFF;
+      color: #3B6E4E;
+      border-color: #3B6E4E;
+      box-shadow: 0 0 0 2px rgba(59,110,78,0.25);
+    }
+
+    /* Active modifier (toggled) */
+    .key.is-active {
+      background: #3B6E4E;
+      color: #FFFFFF;
+      border-color: #3B6E4E;
+      box-shadow: 0 2px 0 0 #2c5a3d;
+    }
+
+    /* Feedback flashes */
+    .key.flash-correct {
+      background: #3B6E4E;
+      color: #FFFFFF;
+      border-color: #3B6E4E;
+      box-shadow: 0 0 0 0 #2c5a3d;
+    }
+    .key.flash-error {
+      background: #B3463D;
+      color: #FFFFFF;
+      border-color: #B3463D;
+      box-shadow: 0 0 0 0 #8f352e;
+    }
+
+    /* Screen transitions */
+    .screen { transition: opacity 220ms ease; }
+    .screen.hidden-screen { opacity: 0; pointer-events: none; position: absolute; inset: 0; }
+
+    /* Cheat-sheet overlay visibility */
+    .overlay-hidden { opacity: 0; pointer-events: none; visibility: hidden; }
+    #cheatsheet { transition: opacity 200ms ease; }
+
+    /* Cheat-sheet rows */
+    .cheat-group-title {
+      font-family: "IBM Plex Mono", monospace;
+      font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase;
+      color: #6E6A63; margin: 18px 0 8px;
+    }
+    .cheat-group-title:first-child { margin-top: 0; }
+    .cheat-row {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 12px; background: #FFFFFF;
+      border: 1px solid #E5E3DF; border-radius: 8px; margin-bottom: 6px;
+    }
+    .cheat-fn { font-size: 14px; color: #1A1A1A; line-height: 1.3; }
+    .cheat-combo { display: flex; gap: 4px; flex-shrink: 0; }
+    .cheat-cap {
+      font-family: "IBM Plex Mono", monospace; font-size: 12px; font-weight: 600;
+      color: #1A1A1A; background: #F6F5F3; border: 1px solid #E5E3DF;
+      border-radius: 5px; padding: 3px 7px; white-space: nowrap;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #cheatsheet { transition: none; }
+    }
+
+    /* ---- Coach-mark tour ---- */
+    #coach { transition: opacity 180ms ease; }
+    #coach-spot {
+      position: absolute;
+      border-radius: 12px;
+      /* The huge spread dims everything except the cut-out target. */
+      box-shadow: 0 0 0 9999px rgba(26,26,26,0.62);
+      outline: 2px solid #3B6E4E;
+      outline-offset: 3px;
+      transition: all 220ms ease;
+      pointer-events: none;
+    }
+    #coach-tip {
+      position: absolute;
+      max-width: 280px;
+      background: #FFFFFF;
+      border: 1px solid #E5E3DF;
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 8px 24px -6px rgba(0,0,0,0.25);
+      transition: top 220ms ease, left 220ms ease;
+    }
+
+    /* Mnemonic hint: highlighted letter in the practice prompt */
+    .mn {
+      color: #3B6E4E;
+      text-decoration: underline;
+      text-decoration-thickness: 3px;
+      text-underline-offset: 3px;
+      font-weight: 700;
+    }
+
+    /* Jiggle — visual stand-in for haptic buzz (works on iOS, which ignores vibrate). */
+    @keyframes jiggle {
+      0%, 100% { transform: translateX(0); }
+      15% { transform: translateX(-4px) rotate(-2deg); }
+      30% { transform: translateX(4px) rotate(2deg); }
+      45% { transform: translateX(-3px) rotate(-1.5deg); }
+      60% { transform: translateX(3px) rotate(1.5deg); }
+      75% { transform: translateX(-2px); }
+    }
+    .key.jiggle { animation: jiggle 0.45s ease; }
+
+    /* Streak milestone flourish */
+    #flourish {
+      position: absolute; left: 50%; top: 30%;
+      transform: translate(-50%, -50%) scale(0.8);
+      font-family: "IBM Plex Mono", monospace; font-weight: 600; font-size: 22px;
+      color: #3B6E4E; background: #FFFFFF; border: 1px solid #3B6E4E;
+      padding: 8px 16px; border-radius: 999px;
+      box-shadow: 0 8px 24px -6px rgba(59,110,78,0.4);
+      opacity: 0; pointer-events: none; z-index: 25;
+    }
+    #flourish.show { animation: flourishPop 1s ease forwards; }
+    @keyframes flourishPop {
+      0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.7); }
+      18%  { opacity: 1; transform: translate(-50%, -50%) scale(1.08); }
+      30%  { transform: translate(-50%, -50%) scale(1); }
+      80%  { opacity: 1; transform: translate(-50%, -70%) scale(1); }
+      100% { opacity: 0; transform: translate(-50%, -90%) scale(0.95); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      #coach, #coach-spot, #coach-tip { transition: none; }
+      .key.jiggle { animation: none; }
+      #flourish.show { animation: none; }
+    }
+
+    .fade-in { animation: fadeIn 260ms ease both; }
+    @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      .key, .screen { transition: none !important; }
+      .key.is-pressed { transform: none; }
+      .fade-in { animation: none; }
+    }
+  </style>
+</head>
+
+<body class="flex flex-col items-center">
+  <div id="app">
+
+  <!-- Screen-reader announcements (feedback + question changes) -->
+  <div id="sr-live" class="sr-only" role="status" aria-live="assertive" aria-atomic="true"></div>
+
+  <!-- Help / tour trigger (top-left of menu) -->
+  <button id="btn-help" class="key" aria-label="How to use this app"
+    style="position:absolute;top:10px;left:14px;z-index:30;width:36px;height:36px;font-size:16px;font-weight:700;">
+    ?
+  </button>
+
+  <!-- Cheat-sheet trigger (top of app; hidden during an active quiz) -->
+  <button id="btn-cheat" class="key" aria-haspopup="dialog"
+    style="position:absolute;top:10px;right:14px;z-index:30;height:36px;padding:0 14px;font-size:13px;font-weight:600;gap:6px;">
+    ☰ Cheat Sheet
+  </button>
+
+  <!-- ============ COACH-MARK OVERLAY ============ -->
+  <div id="coach" class="overlay-hidden" role="dialog" aria-modal="true" aria-label="Quick tour"
+    style="position:fixed;inset:0;z-index:50;">
+    <div id="coach-spot"></div>
+    <div id="coach-tip">
+      <p id="coach-text" class="text-sm leading-relaxed"></p>
+      <div class="flex items-center justify-between mt-3">
+        <span id="coach-progress" class="font-mono text-xs text-muted"></span>
+        <div class="flex gap-2">
+          <button id="coach-skip" class="font-mono text-xs text-muted" style="padding:6px 8px;">Skip</button>
+          <button id="coach-next" class="key" style="height:32px;padding:0 14px;font-size:13px;font-weight:600;">Next</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ CHEAT SHEET OVERLAY ============ -->
+  <div id="cheatsheet" class="overlay-hidden" role="dialog" aria-modal="true" aria-label="Shortcut cheat sheet"
+    style="position:fixed;inset:0;z-index:40;background:#F6F5F3;display:flex;flex-direction:column;">
+    <header class="flex items-center justify-between px-4 py-3 border-b border-keyborder shrink-0">
+      <h2 class="font-mono text-lg font-semibold">Cheat Sheet</h2>
+      <button id="btn-cheat-close" class="key" style="height:36px;padding:0 14px;font-size:13px;font-weight:600;">✕ Close</button>
+    </header>
+    <div id="cheat-body" class="flex-1 overflow-y-auto px-4 py-4 w-full max-w-md mx-auto" style="-webkit-overflow-scrolling:touch;"></div>
+  </div>
+
+  <main class="w-full max-w-md mx-auto h-full flex flex-col relative px-4">
+
+    <!-- ============ START SCREEN ============ -->
+    <section id="screen-start" class="screen flex flex-col items-center justify-center text-center gap-7 py-10 overflow-y-auto">
+      <div class="flex flex-col items-center gap-3">
+        <div class="key is-active" style="width:60px;height:60px;font-size:22px;font-weight:600;cursor:default;">⌘</div>
+        <h1 class="font-mono text-3xl font-semibold tracking-tight mt-1">Shortcut<br/>Quiz</h1>
+        <p class="text-muted text-sm max-w-xs leading-relaxed">
+          Pick a level, then tap the shortcut for each function on the keyboard.
+        </p>
+      </div>
+
+      <!-- Level picker -->
+      <div id="level-list" class="flex flex-col gap-3 w-full max-w-xs"></div>
+
+      <!-- Settings -->
+      <button id="btn-sound" class="key" aria-pressed="true"
+        style="height:36px;padding:0 16px;font-size:13px;font-weight:500;">🔊 Sound: On</button>
+
+      <p class="text-muted text-xs font-mono mt-1">Made by Gavin</p>
+    </section>
+
+    <!-- ============ QUIZ SCREEN ============ -->
+    <section id="screen-quiz" class="screen hidden-screen flex flex-col py-3">
+
+      <!-- Quit row -->
+      <div class="flex justify-between items-center pb-1">
+        <button id="btn-quit" class="key" style="height:34px;padding:0 12px;font-size:13px;font-weight:600;gap:6px;">
+          ← Menu
+        </button>
+        <!-- Practice-only controls -->
+        <div class="flex items-center gap-2">
+          <button id="practice-help" class="key hidden" aria-label="Replay practice tour"
+            style="width:34px;height:34px;font-size:15px;font-weight:700;">?</button>
+          <button id="practice-toggle" class="key hidden" aria-pressed="true"
+            style="height:34px;padding:0 12px;font-size:13px;font-weight:600;gap:6px;">
+            💡 Hints: On
+          </button>
+        </div>
+      </div>
+
+      <!-- Header -->
+      <header class="flex items-center justify-between font-mono text-sm pt-2 pb-1">
+        <div id="hud-score">Score <span id="score" class="text-ink font-semibold tabular-nums">0</span></div>
+        <div id="hud-practice" class="text-correct font-semibold hidden">Practice</div>
+        <div class="text-muted" id="progress">1 / 26</div>
+        <div id="hud-streak">Streak <span id="streak" class="text-correct font-semibold tabular-nums">0</span></div>
+      </header>
+      <!-- Progress bar -->
+      <div class="h-1 rounded-full bg-keyborder overflow-hidden">
+        <div id="progress-bar" class="h-full bg-correct rounded-full" style="width:0%;transition:width 280ms ease;"></div>
+      </div>
+
+      <!-- Streak milestone flourish -->
+      <div id="flourish" aria-hidden="true">🔥</div>
+
+      <!-- Question card -->
+      <div class="flex-1 flex flex-col items-center justify-center text-center py-6">
+        <p id="q-label" class="text-muted text-xs uppercase tracking-[0.2em] mb-4 font-mono">What's the shortcut for</p>
+        <h2 id="question" class="text-2xl font-semibold leading-snug max-w-sm fade-in">&nbsp;</h2>
+        <p id="q-sub" class="text-muted text-sm mt-3 font-mono hidden"></p>
+        <div id="timer-wrap" class="mt-5 font-mono text-sm text-error hidden">
+          <span id="timer">5</span>s
+        </div>
+      </div>
+
+      <!-- Keyboard -->
+      <div id="keyboard" class="select-none pb-4">
+        <!-- Modifier row -->
+        <div class="flex gap-2 justify-center mb-3" id="mod-row"></div>
+        <!-- Letter rows -->
+        <div class="flex flex-col gap-1.5 items-center" id="letter-rows"></div>
+      </div>
+    </section>
+
+    <!-- ============ RESULTS SCREEN ============ -->
+    <section id="screen-results" class="screen hidden-screen flex flex-col items-center justify-center text-center gap-6 py-10 overflow-y-auto">
+      <div>
+        <h2 id="r-title" class="font-mono text-2xl font-semibold">Round complete</h2>
+        <p id="r-level" class="text-muted text-sm font-mono mt-1">Level 1 · Essentials</p>
+      </div>
+
+      <div id="r-stats" class="grid grid-cols-2 gap-x-10 gap-y-6 font-mono">
+        <div>
+          <div id="r-score" class="text-4xl font-semibold tabular-nums">0</div>
+          <div class="text-muted text-xs uppercase tracking-widest mt-1">Score</div>
+        </div>
+        <div>
+          <div id="r-accuracy" class="text-4xl font-semibold tabular-nums">0%</div>
+          <div class="text-muted text-xs uppercase tracking-widest mt-1">Accuracy</div>
+        </div>
+        <div>
+          <div id="r-streak" class="text-4xl font-semibold tabular-nums">0</div>
+          <div class="text-muted text-xs uppercase tracking-widest mt-1">Best streak</div>
+        </div>
+        <div>
+          <div id="r-best" class="text-4xl font-semibold tabular-nums text-correct">0</div>
+          <div class="text-muted text-xs uppercase tracking-widest mt-1">Best score</div>
+        </div>
+      </div>
+
+      <div id="r-newbest" class="font-mono text-sm text-correct hidden">★ New best score!</div>
+
+      <!-- Review your misses -->
+      <div id="r-review" class="w-full max-w-xs hidden">
+        <p id="r-review-title" class="font-mono text-xs uppercase tracking-widest text-muted mb-2">Review your misses</p>
+        <div id="r-review-list" class="flex flex-col gap-1.5"></div>
+      </div>
+
+      <div class="flex flex-col gap-3 w-full max-w-xs">
+        <button id="btn-retry-misses" class="key hidden" style="padding:13px 0;font-size:16px;font-weight:600;">Retry Misses</button>
+        <button id="btn-again" class="key" style="padding:14px 0;font-size:17px;font-weight:600;">Play Again</button>
+        <button id="btn-speed" class="key" style="padding:12px 0;font-size:15px;font-weight:500;color:#6E6A63;">Speed Mode ⏱</button>
+        <button id="btn-menu" class="key" style="padding:12px 0;font-size:15px;font-weight:500;color:#6E6A63;">← Choose Level</button>
+      </div>
+    </section>
+
+  </main>
+  </div>
+
+  <script>
+    'use strict';
+
+    // level: 1 = Essentials, 2 = Intermediate, 3 = Advanced (multi-modifier)
+    const SHORTCUTS = [
+      // ---- Level 1: Essentials (universal single-Ctrl) ----
+      { key: 'A', combo: 'Ctrl+A', function: 'Select all text/items', level: 1 },
+      { key: 'C', combo: 'Ctrl+C', function: 'Copy selected item', level: 1 },
+      { key: 'V', combo: 'Ctrl+V', function: 'Paste', level: 1 },
+      { key: 'X', combo: 'Ctrl+X', function: 'Cut selected item', level: 1 },
+      { key: 'Z', combo: 'Ctrl+Z', function: 'Undo', level: 1 },
+      { key: 'Y', combo: 'Ctrl+Y', function: 'Redo', level: 1 },
+      { key: 'S', combo: 'Ctrl+S', function: 'Save', level: 1 },
+      { key: 'P', combo: 'Ctrl+P', function: 'Print', level: 1 },
+      { key: 'F', combo: 'Ctrl+F', function: 'Find', level: 1 },
+      { key: 'O', combo: 'Ctrl+O', function: 'Open file', level: 1 },
+      { key: 'N', combo: 'Ctrl+N', function: 'New window/document', level: 1 },
+      { key: 'W', combo: 'Ctrl+W', function: 'Close window/tab', level: 1 },
+
+      // ---- Level 2: Intermediate (formatting, browser, Word) ----
+      { key: 'B', combo: 'Ctrl+B', function: 'Bold selected text', level: 2 },
+      { key: 'I', combo: 'Ctrl+I', function: 'Italic selected text', level: 2 },
+      { key: 'U', combo: 'Ctrl+U', function: 'Underline text', level: 2 },
+      { key: 'D', combo: 'Ctrl+D', function: 'Bookmark page (Browser)', level: 2 },
+      { key: 'E', combo: 'Ctrl+E', function: 'Center align text (MS Word)', level: 2 },
+      { key: 'L', combo: 'Ctrl+L', function: 'Left align text', level: 2 },
+      { key: 'R', combo: 'Ctrl+R', function: 'Right align text', level: 2 },
+      { key: 'J', combo: 'Ctrl+J', function: 'Justify text', level: 2 },
+      { key: 'G', combo: 'Ctrl+G', function: 'Go to (Word, Excel)', level: 2 },
+      { key: 'H', combo: 'Ctrl+H', function: 'Replace', level: 2 },
+      { key: 'K', combo: 'Ctrl+K', function: 'Insert hyperlink', level: 2 },
+      { key: 'M', combo: 'Ctrl+M', function: 'Indent (Word)', level: 2 },
+      { key: 'Q', combo: 'Ctrl+Q', function: 'Remove paragraph formatting (Word)', level: 2 },
+      { key: 'T', combo: 'Ctrl+T', function: 'Open new tab (Browser)', level: 2 },
+
+      // ---- Level 3: Advanced (Ctrl+Shift) ----
+      { key: 'T', combo: 'Ctrl+Shift+T', function: 'Reopen last closed tab (Browser)', level: 3 },
+      { key: 'N', combo: 'Ctrl+Shift+N', function: 'New incognito / private window (Chrome)', level: 3 },
+      { key: 'S', combo: 'Ctrl+Shift+S', function: 'Save As (most editors)', level: 3 },
+      { key: 'V', combo: 'Ctrl+Shift+V', function: 'Paste without formatting', level: 3 },
+      { key: 'Z', combo: 'Ctrl+Shift+Z', function: 'Redo (alternative to Ctrl+Y)', level: 3 },
+      { key: 'B', combo: 'Ctrl+Shift+B', function: 'Toggle bookmarks bar (Chrome)', level: 3 },
+      { key: 'D', combo: 'Ctrl+Shift+D', function: 'Bookmark all open tabs (Chrome)', level: 3 },
+      { key: 'C', combo: 'Ctrl+Shift+C', function: 'Inspect element (Browser dev tools)', level: 3 },
+      { key: 'P', combo: 'Ctrl+Shift+P', function: 'Command palette (VS Code)', level: 3 },
+      { key: 'I', combo: 'Ctrl+Shift+I', function: 'Open developer tools (Browser)', level: 3 },
+      { key: 'O', combo: 'Ctrl+Shift+O', function: 'Bookmark manager (Chrome)', level: 3 },
+
+      // ---- Level 3: Advanced (Alt) ----
+      { key: 'D', combo: 'Alt+D', function: 'Jump to the address bar (Browser)', level: 3 },
+    ];
+
+    const LEVELS = {
+      1: { name: 'Essentials',   desc: 'Copy, paste, save, undo…' },
+      2: { name: 'Intermediate', desc: 'Formatting, browser & Word' },
+      3: { name: 'Advanced',     desc: 'Ctrl + Shift and Alt combos' },
+    };
+
+    const ROWS = ['QWERTYUIOP', 'ASDFGHJKL', 'ZXCVBNM'];
+    const MODIFIERS = ['Ctrl', 'Shift', 'Alt'];
+    const bestKey = (lvl) => 'kst_best_l' + lvl;
+    const ADVANCE_MS = 950;
+    const SPEED_SECONDS = 5;
+
+    // ---- State ----
+    let order = [];           // indices into SHORTCUTS for the current round
+    let idx = 0;
+    let score = 0;
+    let streak = 0;
+    let longestStreak = 0;
+    let correctCount = 0;
+    let currentLevel = 1;
+    let mode = 'quiz';        // 'quiz' | 'practice'
+    let drill = false;        // true = "retry misses" round (doesn't touch best score)
+    let misses = [];          // SHORTCUTS indices answered wrong this round
+    // Preferences (persisted)
+    let hintsOn = loadPref('pref_hints', true);   // practice guidance
+    let soundOn = loadPref('pref_sound', true);   // audio feedback
+    let activeMods = new Set();
+    let locked = false;       // true during feedback / advance
+    let speedMode = false;
+    let timerId = null;
+    let idleTimerId = null;
+    const PRACTICE_IDLE_MS = 5000;
+    let countdown = SPEED_SECONDS;
+
+    // localStorage is unavailable/throws in some private-mode browsers — guard everything.
+    function loadPref(key, dflt) {
+      try { const v = localStorage.getItem(key); return v === null ? dflt : v === '1'; }
+      catch (e) { return dflt; }
+    }
+    function savePref(key, on) { try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) {} }
+    function getBest(key) { try { return parseInt(localStorage.getItem(key) || '0', 10); } catch (e) { return 0; } }
+    function setBest(key, v) { try { localStorage.setItem(key, String(v)); } catch (e) {} }
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // ---- Elements ----
+    const el = (id) => document.getElementById(id);
+    const screens = {
+      start: el('screen-start'),
+      quiz: el('screen-quiz'),
+      results: el('screen-results'),
+    };
+    const letterKeyEls = {}; // letter -> element
+    const modKeyEls = {};    // modifier -> element
+
+    // Announce to screen readers. Clearing first guarantees re-announcement of identical text.
+    function announce(msg) {
+      const live = el('sr-live');
+      live.textContent = '';
+      // next frame so AT registers the change
+      requestAnimationFrame(() => { live.textContent = msg; });
+    }
+    // "Ctrl+B" -> "Ctrl plus B" reads more naturally.
+    function speakCombo(combo) { return combo.replace(/\+/g, ' plus '); }
+
+    // ---- Sound (WebAudio, lazily created on first gesture) ----
+    let audioCtx = null;
+    function ensureAudio() {
+      if (!soundOn) return null;
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        try { audioCtx = new AC(); } catch (e) { return null; }
+      }
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      return audioCtx;
+    }
+    function tone(ctx, freq, start, dur, type, peak) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      const t0 = ctx.currentTime + start;
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(peak, t0 + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(ctx.destination);
+      o.start(t0); o.stop(t0 + dur + 0.02);
+    }
+    function playSound(kind) {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      if (kind === 'click')        tone(ctx, 430, 0, 0.05, 'square', 0.035);
+      else if (kind === 'correct') { tone(ctx, 660, 0, 0.09, 'sine', 0.07); tone(ctx, 990, 0.08, 0.13, 'sine', 0.06); }
+      else if (kind === 'wrong')   tone(ctx, 196, 0, 0.20, 'sawtooth', 0.05);
+    }
+
+    // ---- Streak milestone flourish (every 5) ----
+    function maybeStreakFlourish() {
+      if (streak > 0 && streak % 5 === 0) {
+        const f = el('flourish');
+        f.textContent = '🔥 ' + streak + ' streak!';
+        f.classList.remove('show'); void f.offsetWidth;
+        f.classList.add('show');
+        if (soundOn) { const ctx = ensureAudio(); if (ctx) tone(ctx, 1320, 0, 0.18, 'sine', 0.06); }
+        announce(streak + ' in a row!');
+      }
+    }
+
+    // ---- Build keyboard ----
+    function buildKeyboard() {
+      const modRow = el('mod-row');
+      MODIFIERS.forEach((mod) => {
+        const b = document.createElement('button');
+        b.className = 'key';
+        b.style.cssText = 'min-width:88px;height:48px;font-size:15px;font-weight:600;';
+        b.textContent = mod;
+        b.setAttribute('aria-pressed', 'false');
+        b.setAttribute('aria-label', mod + ' modifier');
+        bindKey(b, () => onModifier(mod, b));
+        modKeyEls[mod] = b;
+        modRow.appendChild(b);
+      });
+
+      const rowsWrap = el('letter-rows');
+      ROWS.forEach((row) => {
+        const r = document.createElement('div');
+        r.className = 'flex gap-1.5 justify-center';
+        row.split('').forEach((letter) => {
+          const b = document.createElement('button');
+          b.className = 'key';
+          b.style.cssText = 'width:30px;height:46px;font-size:16px;font-weight:500;flex:1 1 0;max-width:34px;';
+          b.textContent = letter;
+          b.setAttribute('aria-label', 'Key ' + letter);
+          bindKey(b, () => onLetter(letter, b));
+          letterKeyEls[letter] = b;
+          r.appendChild(b);
+        });
+        rowsWrap.appendChild(r);
+      });
+    }
+
+    // Press visual + unified pointer/click handling
+    function bindKey(node, onActivate) {
+      const press = () => { if (!reducedMotion) node.classList.add('is-pressed'); playSound('click'); };
+      const release = () => node.classList.remove('is-pressed');
+
+      node.addEventListener('pointerdown', (e) => { e.preventDefault(); press(); });
+      node.addEventListener('pointerup', release);
+      node.addEventListener('pointerleave', release);
+      node.addEventListener('pointercancel', release);
+
+      node.addEventListener('click', (e) => {
+        e.preventDefault();
+        onActivate();
+      });
+      // keyboard accessibility
+      node.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); press(); }
+      });
+      node.addEventListener('keyup', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') { release(); onActivate(); }
+      });
+    }
+
+    // ---- Screen switching ----
+    function show(name) {
+      Object.entries(screens).forEach(([k, node]) => {
+        node.classList.toggle('hidden-screen', k !== name);
+      });
+      // Hide the cheat-sheet trigger during an active quiz (avoids header overlap + peeking).
+      el('btn-cheat').style.display = (name === 'quiz') ? 'none' : '';
+      // The floating "?" help button belongs to the menu only — hide it elsewhere so it
+      // doesn't overlap the in-quiz "← Menu" button.
+      el('btn-help').style.display = (name === 'start') ? '' : 'none';
+    }
+
+    // ---- Cheat sheet ----
+    function buildCheatSheet() {
+      const body = el('cheat-body');
+      const groups = new Map(); // group label -> [{fn, parts}]
+      SHORTCUTS.forEach((s) => {
+        const parts = s.combo.split('+');
+        const label = parts.slice(0, -1).join(' + ') || 'Other';
+        if (!groups.has(label)) groups.set(label, []);
+        groups.get(label).push({ fn: s.function, parts });
+      });
+
+      let html = '';
+      groups.forEach((rows, label) => {
+        html += '<div class="cheat-group-title">' + label + '</div>';
+        rows.forEach(({ fn, parts }) => {
+          const caps = parts.map((p) => '<span class="cheat-cap">' + p + '</span>').join('');
+          html += '<div class="cheat-row"><span class="cheat-fn">' + fn +
+                  '</span><span class="cheat-combo">' + caps + '</span></div>';
+        });
+      });
+      body.innerHTML = html;
+    }
+
+    function openCheatSheet() {
+      buildCheatSheet();
+      el('cheatsheet').classList.remove('overlay-hidden');
+    }
+    function closeCheatSheet() {
+      el('cheatsheet').classList.add('overlay-hidden');
+    }
+
+    // ---- Game flow ----
+    function shuffle(arr) {
+      const a = arr.slice();
+      for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+      }
+      return a;
+    }
+
+    function startGame(level, speed) {
+      mode = 'quiz';
+      drill = false;
+      currentLevel = level || currentLevel;
+      speedMode = !!speed;
+      // Pool = indices of shortcuts in the chosen level, shuffled.
+      const pool = SHORTCUTS.map((_, i) => i).filter((i) => SHORTCUTS[i].level === currentLevel);
+      order = shuffle(pool);
+      idx = 0; score = 0; streak = 0; longestStreak = 0; correctCount = 0; misses = [];
+      setHeaderMode();
+      updateHud();
+      show('quiz');
+      renderQuestion();
+      // Levels 1–3 have no tour — the user has already learned the ropes in Practice.
+    }
+
+    // Re-quiz only the shortcuts missed last round (spaced-repetition style).
+    function startDrill(indices) {
+      mode = 'quiz';
+      drill = true;
+      speedMode = false;
+      order = shuffle(indices.slice());
+      idx = 0; score = 0; streak = 0; longestStreak = 0; correctCount = 0; misses = [];
+      setHeaderMode();
+      updateHud();
+      show('quiz');
+      renderQuestion();
+    }
+
+    function startPractice() {
+      mode = 'practice';
+      drill = false;
+      speedMode = false;
+      // ALL shortcuts, in defined order (Level 1 → 2 → 3), not shuffled.
+      order = SHORTCUTS.map((_, i) => i);
+      idx = 0; score = 0; streak = 0; longestStreak = 0; correctCount = 0; misses = [];
+      setHeaderMode();
+      const t = el('practice-toggle');
+      t.textContent = hintsOn ? '💡 Hints: On' : '💡 Hints: Off';
+      t.classList.toggle('is-active', hintsOn);
+      t.setAttribute('aria-pressed', String(hintsOn));
+      updateHud();
+      show('quiz');
+      renderQuestion();
+      maybeCoach('practice', practiceSteps);
+    }
+
+    function setHeaderMode() {
+      const practice = mode === 'practice';
+      el('hud-score').classList.toggle('hidden', practice);
+      el('hud-streak').classList.toggle('hidden', practice);
+      el('hud-practice').classList.toggle('hidden', !practice);
+      el('practice-toggle').classList.toggle('hidden', !practice);
+      el('practice-help').classList.toggle('hidden', !practice);
+    }
+
+    function current() { return SHORTCUTS[order[idx]]; }
+
+    function renderQuestion() {
+      locked = false;
+      clearActiveMods();
+      clearKeyStates();
+      stopIdleHint();
+
+      const q = current();
+      const qEl = el('question');
+      const sub = el('q-sub');
+
+      if (mode === 'practice' && hintsOn) {
+        // Guided prompt: underline the mnemonic letter inside the function text.
+        el('q-label').textContent = 'Command for';
+        qEl.innerHTML = mnemonicMarkup(q);
+        // For non-mnemonic keys (Paste→V, Cut→X…), spell out the target key.
+        if (!functionHasKeyLetter(q)) {
+          sub.textContent = 'press the ' + lastKey(q) + ' key';
+          sub.classList.remove('hidden');
+        } else {
+          sub.classList.add('hidden');
+        }
+      } else {
+        el('q-label').textContent = (mode === 'practice') ? 'Command for' : "What's the shortcut for";
+        qEl.textContent = q.function;
+        sub.classList.add('hidden');
+      }
+
+      if (!reducedMotion) { qEl.classList.remove('fade-in'); void qEl.offsetWidth; qEl.classList.add('fade-in'); }
+      el('progress').textContent = (idx + 1) + ' / ' + order.length;
+      setProgressBar();
+      announce('Question ' + (idx + 1) + ' of ' + order.length + '. Command for ' + q.function + '.');
+
+      if (speedMode) startTimer();
+      if (mode === 'practice' && hintsOn) startIdleHint();
+    }
+
+    function setProgressBar() {
+      const pct = order.length ? Math.round((idx / order.length) * 100) : 0;
+      el('progress-bar').style.width = pct + '%';
+    }
+
+    // ---- Practice helpers ----
+    function lastKey(q) { const p = q.combo.split('+'); return p[p.length - 1].toUpperCase(); }
+    function functionHasKeyLetter(q) {
+      return q.function.toLowerCase().indexOf(lastKey(q).toLowerCase()) !== -1;
+    }
+    function mnemonicMarkup(q) {
+      const letter = lastKey(q);
+      const fn = q.function;
+      const i = fn.toLowerCase().indexOf(letter.toLowerCase());
+      if (i === -1) return escapeHtml(fn);
+      return escapeHtml(fn.slice(0, i)) +
+             '<span class="mn">' + escapeHtml(fn[i]) + '</span>' +
+             escapeHtml(fn.slice(i + 1));
+    }
+    function escapeHtml(s) {
+      return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+    }
+
+    function startIdleHint() {
+      stopIdleHint();
+      idleTimerId = setTimeout(() => {
+        if (locked) return;
+        // Don't fire while the tour overlay is up — wait and retry.
+        if (coachOpen()) { startIdleHint(); return; }
+        // Buzz the phone (Android; iOS Safari ignores) and reveal the combo on the keyboard.
+        if (navigator.vibrate) navigator.vibrate([90, 60, 90]);
+        revealAnswer(current());
+      }, PRACTICE_IDLE_MS);
+    }
+    function stopIdleHint() {
+      if (idleTimerId) { clearTimeout(idleTimerId); idleTimerId = null; }
+    }
+
+    function startTimer() {
+      stopTimer();
+      countdown = SPEED_SECONDS;
+      const wrap = el('timer-wrap');
+      wrap.classList.remove('hidden');
+      el('timer').textContent = countdown;
+      timerId = setInterval(() => {
+        countdown--;
+        el('timer').textContent = countdown;
+        if (countdown <= 0) {
+          stopTimer();
+          timeoutMiss();
+        }
+      }, 1000);
+    }
+
+    function stopTimer() {
+      if (timerId) { clearInterval(timerId); timerId = null; }
+      el('timer-wrap').classList.add('hidden');
+    }
+
+    function onModifier(mod, node) {
+      if (locked) return;
+      if (activeMods.has(mod)) {
+        activeMods.delete(mod);
+        node.classList.remove('is-active');
+        node.setAttribute('aria-pressed', 'false');
+      } else {
+        activeMods.add(mod);
+        node.classList.add('is-active');
+        node.setAttribute('aria-pressed', 'true');
+      }
+    }
+
+    function clearActiveMods() {
+      activeMods.clear();
+      MODIFIERS.forEach((m) => {
+        modKeyEls[m].classList.remove('is-active');
+        modKeyEls[m].setAttribute('aria-pressed', 'false');
+      });
+    }
+
+    function clearKeyStates() {
+      Object.values(letterKeyEls).forEach((n) => n.classList.remove('flash-correct', 'flash-error', 'hint', 'jiggle'));
+      Object.values(modKeyEls).forEach((n) => n.classList.remove('flash-correct', 'flash-error', 'hint', 'jiggle'));
+    }
+
+    // Restart the jiggle animation on a key (visual buzz; works where vibrate doesn't).
+    function jiggle(node) {
+      if (reducedMotion || !node) return;
+      node.classList.remove('jiggle');
+      void node.offsetWidth;   // force reflow so the animation can replay
+      node.classList.add('jiggle');
+    }
+
+    function buildCombo(letter, modSet) {
+      // Canonical modifier order: Ctrl, Shift, Alt
+      const src = modSet || activeMods;
+      const mods = MODIFIERS.filter((m) => src.has(m));
+      return mods.concat(letter).join('+');
+    }
+
+    // modOverride: optional Set of modifiers (used by physical keyboard, where we read
+    // the real held keys from the event instead of the on-screen toggle state).
+    function onLetter(letter, node, modOverride) {
+      if (locked) return;
+
+      const q = current();
+      const submitted = buildCombo(letter, modOverride);
+      const isCorrect = submitted.toLowerCase() === q.combo.toLowerCase();
+
+      if (mode === 'practice') { return submitPractice(q, node, isCorrect); }
+
+      locked = true;
+      stopTimer();
+
+      if (isCorrect) {
+        node.classList.add('flash-correct');
+        score += 10;
+        streak += 1;
+        correctCount += 1;
+        longestStreak = Math.max(longestStreak, streak);
+        playSound('correct');
+        announce('Correct.');
+        maybeStreakFlourish();
+      } else {
+        node.classList.add('flash-error');
+        jiggle(node);
+        streak = 0;
+        misses.push(order[idx]);
+        revealAnswer(q);
+        playSound('wrong');
+        announce('Incorrect. The answer is ' + speakCombo(q.combo) + '.');
+      }
+      updateHud();
+
+      setTimeout(advance, isCorrect ? ADVANCE_MS : ADVANCE_MS + 350);
+    }
+
+    // Practice: forgiving. Wrong answers don't advance — keep trying until correct.
+    function submitPractice(q, node, isCorrect) {
+      if (isCorrect) {
+        locked = true;
+        stopIdleHint();
+        node.classList.add('flash-correct');
+        playSound('correct');
+        announce('Correct. ' + speakCombo(q.combo) + '.');
+        setTimeout(advance, ADVANCE_MS);
+      } else {
+        // Flash error, reset modifiers, let the user retry. Reveal the answer if hints are on.
+        node.classList.add('flash-error');
+        jiggle(node);
+        playSound('wrong');
+        if (navigator.vibrate) navigator.vibrate(60);
+        setTimeout(() => { node.classList.remove('flash-error'); clearActiveMods(); }, 450);
+        if (hintsOn) { stopIdleHint(); revealAnswer(q); announce('Try again. The answer is ' + speakCombo(q.combo) + '.'); }
+        else { announce('Incorrect. Try again.'); }
+      }
+    }
+
+    function timeoutMiss() {
+      if (locked) return;
+      locked = true;
+      const q = current();
+      streak = 0;
+      misses.push(order[idx]);
+      revealAnswer(q);
+      playSound('wrong');
+      announce("Time's up. The answer is " + speakCombo(q.combo) + '.');
+      updateHud();
+      setTimeout(advance, ADVANCE_MS + 350);
+    }
+
+    function revealAnswer(q) {
+      // Highlight required modifier(s) + the letter so the user sees the real combo,
+      // and jiggle them — a visual "buzz" that also works on iOS.
+      const parts = q.combo.split('+');
+      const letter = parts[parts.length - 1].toUpperCase();
+      parts.slice(0, -1).forEach((m) => {
+        if (modKeyEls[m]) { modKeyEls[m].classList.add('hint'); jiggle(modKeyEls[m]); }
+      });
+      if (letterKeyEls[letter]) { letterKeyEls[letter].classList.add('hint'); jiggle(letterKeyEls[letter]); }
+    }
+
+    function advance() {
+      idx += 1;
+      if (idx >= order.length) {
+        finish();
+      } else {
+        renderQuestion();
+      }
+    }
+
+    function updateHud() {
+      el('score').textContent = score;
+      el('streak').textContent = streak;
+    }
+
+    function finish() {
+      stopTimer();
+      stopIdleHint();
+      el('progress-bar').style.width = '100%';
+
+      if (mode === 'practice') {
+        el('r-title').textContent = 'Practice complete 🎉';
+        el('r-level').textContent = 'You ran through all ' + order.length + ' shortcuts';
+        el('r-stats').classList.add('hidden');
+        el('r-newbest').classList.add('hidden');
+        el('btn-speed').classList.add('hidden');
+        el('btn-again').textContent = 'Practice Again';
+        renderReview();
+        announce('Practice complete.');
+        show('results');
+        return;
+      }
+
+      const total = order.length || 1;
+      const accuracy = Math.round((correctCount / total) * 100);
+      let isNewBest = false, best = 0;
+      if (!drill) {
+        const key = bestKey(currentLevel);
+        const prevBest = getBest(key);
+        isNewBest = score > prevBest;
+        best = Math.max(score, prevBest);
+        if (isNewBest) setBest(key, score);
+      }
+
+      el('r-title').textContent = drill ? 'Misses review done' : 'Round complete';
+      el('r-stats').classList.remove('hidden');
+      el('btn-speed').classList.toggle('hidden', drill);
+      el('btn-again').textContent = drill ? 'Replay These' : 'Play Again';
+      el('r-level').textContent = drill
+        ? 'Focused review · ' + total + ' shortcut' + (total === 1 ? '' : 's')
+        : 'Level ' + currentLevel + ' · ' + LEVELS[currentLevel].name;
+      el('r-score').textContent = score;
+      el('r-accuracy').textContent = accuracy + '%';
+      el('r-streak').textContent = longestStreak;
+      el('r-best').textContent = drill ? '—' : best;
+      el('r-newbest').classList.toggle('hidden', !isNewBest);
+
+      renderReview();
+      announce('Round complete. Accuracy ' + accuracy + ' percent.');
+      show('results');
+    }
+
+    // Build the "review your misses" list + wire the retry button.
+    function renderReview() {
+      const review = el('r-review');
+      const list = el('r-review-list');
+      const retry = el('btn-retry-misses');
+      const uniq = [...new Set(misses)];
+
+      if (uniq.length === 0) {
+        review.classList.add('hidden');
+        retry.classList.add('hidden');
+        return;
+      }
+      list.innerHTML = uniq.map((i) => {
+        const s = SHORTCUTS[i];
+        const caps = s.combo.split('+').map((p) => '<span class="cheat-cap">' + p + '</span>').join('');
+        return '<div class="cheat-row"><span class="cheat-fn">' + s.function +
+               '</span><span class="cheat-combo">' + caps + '</span></div>';
+      }).join('');
+      el('r-review-title').textContent = 'Review your misses (' + uniq.length + ')';
+      review.classList.remove('hidden');
+      retry.textContent = 'Retry Misses (' + uniq.length + ')';
+      retry.classList.remove('hidden');
+      retry._indices = uniq;
+    }
+
+    // ---- Level picker ----
+    function buildLevelMenu() {
+      const wrap = el('level-list');
+      wrap.innerHTML = '';
+
+      // Practice card — sits above the levels, visually distinct (accent fill).
+      const p = document.createElement('button');
+      p.id = 'btn-practice';
+      p.className = 'key is-active';
+      p.style.cssText = 'flex-direction:column;align-items:stretch;text-align:left;padding:12px 16px;gap:4px;';
+      p.innerHTML =
+        '<div style="display:flex;justify-content:space-between;align-items:baseline;">' +
+          '<span style="font-size:16px;font-weight:600;">▶ Practice Mode</span>' +
+          '<span class="font-mono" style="font-size:11px;opacity:0.85;">' + SHORTCUTS.length + ' keys</span>' +
+        '</div>' +
+        '<div style="font-size:12px;font-weight:400;opacity:0.9;">Guided walkthrough — learn every shortcut, no pressure</div>';
+      p.addEventListener('click', () => startPractice());
+      wrap.appendChild(p);
+
+      [1, 2, 3].forEach((lvl) => {
+        const meta = LEVELS[lvl];
+        const count = SHORTCUTS.filter((s) => s.level === lvl).length;
+        const best = getBest(bestKey(lvl));
+        const b = document.createElement('button');
+        b.className = 'key';
+        b.style.cssText = 'flex-direction:column;align-items:stretch;text-align:left;padding:12px 16px;gap:4px;';
+        b.innerHTML =
+          '<div style="display:flex;justify-content:space-between;align-items:baseline;">' +
+            '<span style="font-size:16px;font-weight:600;">Level ' + lvl + ' · ' + meta.name + '</span>' +
+            '<span class="font-mono" style="font-size:11px;color:#6E6A63;">' + count + ' keys</span>' +
+          '</div>' +
+          '<div style="display:flex;justify-content:space-between;align-items:baseline;">' +
+            '<span class="font-sans" style="font-size:12px;color:#6E6A63;font-weight:400;">' + meta.desc + '</span>' +
+            (best > 0 ? '<span class="font-mono" style="font-size:11px;color:#3B6E4E;">best ' + best + '</span>' : '') +
+          '</div>';
+        b.addEventListener('click', () => startGame(lvl, false));
+        wrap.appendChild(b);
+      });
+    }
+
+    // ---- Coach-mark tour ----
+    // Steps are functions so targets are resolved live (after layout). A step is skipped
+    // if its target isn't present.
+    const menuSteps = () => [
+      { target: () => el('btn-practice'), text: 'New here? Start with Practice Mode — a guided walkthrough of every shortcut with hints.' },
+      { target: () => el('level-list').children[1], text: 'Or pick a difficulty level to test yourself. Your best score is saved per level.' },
+      { target: () => el('btn-cheat'), text: 'Stuck? Open the Cheat Sheet anytime to see all the shortcuts.' },
+      { target: () => el('btn-help'), text: 'Tap “?” to replay this quick tour whenever you like.' },
+    ];
+    const practiceSteps = () => [
+      { target: () => el('question'), text: 'The underlined letter hints which key to press for this command.' },
+      { target: () => el('practice-toggle'), text: 'If you pause, hints buzz your phone and light up the keys. Toggle them off when confident.' },
+      { target: () => el('letter-rows'), text: 'Wrong taps won’t advance — keep trying until you get it. No pressure, no timer.' },
+    ];
+
+    const COACH = { steps: [], i: 0, key: null };
+
+    function maybeCoach(key, stepsFn) {
+      let seen = false;
+      try { seen = !!localStorage.getItem('coach_' + key); } catch (e) {}
+      if (seen) return;
+      runCoach(key, stepsFn);
+    }
+
+    function runCoach(key, stepsFn) {
+      const steps = stepsFn().filter((s) => { try { return !!s.target(); } catch (e) { return false; } });
+      if (!steps.length) return;
+      COACH.steps = steps; COACH.i = 0; COACH.key = key;
+      el('coach').classList.remove('overlay-hidden');
+      renderCoachStep();
+    }
+
+    function renderCoachStep() {
+      const step = COACH.steps[COACH.i];
+      const target = step.target();
+      if (!target) { nextCoach(); return; }
+      const r = target.getBoundingClientRect();
+      const pad = 6;
+      const spot = el('coach-spot');
+      spot.style.left = (r.left - pad) + 'px';
+      spot.style.top = (r.top - pad) + 'px';
+      spot.style.width = (r.width + pad * 2) + 'px';
+      spot.style.height = (r.height + pad * 2) + 'px';
+
+      el('coach-text').textContent = step.text;
+      el('coach-progress').textContent = (COACH.i + 1) + ' / ' + COACH.steps.length;
+      el('coach-next').textContent = (COACH.i === COACH.steps.length - 1) ? 'Done' : 'Next';
+
+      const tip = el('coach-tip');
+      requestAnimationFrame(() => {
+        const tipH = tip.offsetHeight, tipW = tip.offsetWidth;
+        const vh = window.innerHeight, vw = window.innerWidth;
+        let top = r.bottom + 14;
+        if (top + tipH > vh - 10) top = r.top - tipH - 14;   // flip above if no room below
+        top = Math.max(10, Math.min(top, vh - tipH - 10));
+        let left = r.left + r.width / 2 - tipW / 2;
+        left = Math.max(10, Math.min(left, vw - tipW - 10));
+        tip.style.top = top + 'px';
+        tip.style.left = left + 'px';
+      });
+    }
+
+    function nextCoach() {
+      COACH.i++;
+      if (COACH.i >= COACH.steps.length) endCoach();
+      else renderCoachStep();
+    }
+
+    function endCoach() {
+      el('coach').classList.add('overlay-hidden');
+      if (COACH.key) { try { localStorage.setItem('coach_' + COACH.key, '1'); } catch (e) {} }
+    }
+
+    function coachOpen() { return !el('coach').classList.contains('overlay-hidden'); }
+
+    // ---- Wire up ----
+    buildKeyboard();
+    buildLevelMenu();
+
+    el('coach-next').addEventListener('click', nextCoach);
+    el('coach-skip').addEventListener('click', endCoach);
+    el('btn-help').addEventListener('click', () => runCoach('menu', menuSteps));
+    el('practice-help').addEventListener('click', () => runCoach('practice', practiceSteps));
+    window.addEventListener('resize', () => { if (coachOpen()) renderCoachStep(); });
+
+    el('btn-again').addEventListener('click', () => {
+      if (mode === 'practice') startPractice();
+      else if (drill) startDrill(order);
+      else startGame(currentLevel, false);
+    });
+    el('btn-speed').addEventListener('click', () => startGame(currentLevel, true));
+    el('btn-menu').addEventListener('click', returnToMenu);
+    el('btn-retry-misses').addEventListener('click', (e) => {
+      const indices = e.currentTarget._indices;
+      if (indices && indices.length) startDrill(indices);
+    });
+
+    // Practice hint toggle (persisted)
+    el('practice-toggle').addEventListener('click', () => {
+      hintsOn = !hintsOn;
+      savePref('pref_hints', hintsOn);
+      const t = el('practice-toggle');
+      t.textContent = hintsOn ? '💡 Hints: On' : '💡 Hints: Off';
+      t.setAttribute('aria-pressed', String(hintsOn));
+      t.classList.toggle('is-active', hintsOn);
+      // Re-render so the prompt/underline and idle timer reflect the new setting.
+      if (mode === 'practice') renderQuestion();
+    });
+
+    // Sound toggle (menu, persisted)
+    function syncSoundBtn() {
+      const b = el('btn-sound');
+      b.textContent = soundOn ? '🔊 Sound: On' : '🔇 Sound: Off';
+      b.setAttribute('aria-pressed', String(soundOn));
+      b.classList.toggle('is-active', soundOn);
+    }
+    el('btn-sound').addEventListener('click', () => {
+      soundOn = !soundOn;
+      savePref('pref_sound', soundOn);
+      syncSoundBtn();
+      if (soundOn) playSound('click');
+    });
+    syncSoundBtn();
+
+    function returnToMenu() {
+      buildLevelMenu();
+      show('start');
+    }
+
+    // Quit the current round and return to the menu (where the cheat sheet lives).
+    function quitToMenu() {
+      stopTimer();
+      stopIdleHint();
+      locked = false;
+      returnToMenu();
+    }
+    el('btn-quit').addEventListener('click', quitToMenu);
+
+    // Cheat sheet
+    el('btn-cheat').addEventListener('click', openCheatSheet);
+    el('btn-cheat-close').addEventListener('click', closeCheatSheet);
+    el('cheatsheet').addEventListener('click', (e) => { if (e.target === el('cheatsheet')) closeCheatSheet(); });
+
+    // ---- Physical keyboard support (desktop) ----
+    // Modifiers behave like a REAL keyboard: held down = active, released = inactive.
+    // We don't toggle on keydown; we just mirror the held state visually, and when a
+    // letter is pressed we read the actually-held modifiers from the event.
+    const MOD_BY_EVENT_KEY = { Control: 'Ctrl', Shift: 'Shift', Alt: 'Alt' };
+
+    function setModVisual(mod, on) {
+      const node = modKeyEls[mod];
+      if (!node) return;
+      node.classList.toggle('is-active', on);
+      node.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+
+    function heldMods(e) {
+      const s = new Set();
+      if (e.ctrlKey) s.add('Ctrl');
+      if (e.shiftKey) s.add('Shift');
+      if (e.altKey) s.add('Alt');
+      return s;
+    }
+
+    document.addEventListener('keydown', (e) => {
+      // Esc closes the cheat sheet from anywhere.
+      if (e.key === 'Escape' && !el('cheatsheet').classList.contains('overlay-hidden')) {
+        closeCheatSheet();
+        return;
+      }
+      if (screens.quiz.classList.contains('hidden-screen')) return;
+      if (!el('cheatsheet').classList.contains('overlay-hidden')) return;
+      if (coachOpen()) return;
+
+      const mod = MOD_BY_EVENT_KEY[e.key];
+      if (mod) {
+        // Reflect the held modifier; preventDefault stops the browser from acting on it.
+        e.preventDefault();
+        if (!e.repeat) setModVisual(mod, true);
+        return;
+      }
+
+      if (locked) return;
+      const k = e.key.length === 1 ? e.key.toUpperCase() : '';
+      if (k >= 'A' && k <= 'Z' && letterKeyEls[k]) {
+        e.preventDefault();
+        // Submit using the modifiers actually held at this instant.
+        onLetter(k, letterKeyEls[k], heldMods(e));
+      }
+    });
+
+    document.addEventListener('keyup', (e) => {
+      const mod = MOD_BY_EVENT_KEY[e.key];
+      if (mod) setModVisual(mod, false);
+    });
+
+    // If focus leaves the window while a modifier is held, clear the stuck highlight.
+    window.addEventListener('blur', () => MODIFIERS.forEach((m) => setModVisual(m, false)));
+
+    // Esc also dismisses the coach tour.
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && coachOpen()) endCoach(); });
+
+    // First-visit menu tour (let fonts/layout settle first).
+    setTimeout(() => maybeCoach('menu', menuSteps), 500);
+  </script>
+</body>
+</html>
